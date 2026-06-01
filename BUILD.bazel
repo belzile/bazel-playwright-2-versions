@@ -1,0 +1,40 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@npm//:@playwright/test/package_json.bzl", playwright_bin = "bin")
+load("@npm//:defs.bzl", "npm_link_all_packages")
+
+npm_link_all_packages(name = "node_modules")
+
+js_library(
+    name = "srcs",
+    srcs = [
+        "playwright.config.ts",
+        "tests/example.spec.ts",
+    ],
+)
+
+# Canonical rules_playwright + rules_js wiring (matches the README example).
+# Running `bazel test //:test` fails with:
+#   Error: Playwright Test did not expect test.describe() to be called here.
+#   - You have two different versions of @playwright/test.
+#
+# Both the runner and the spec resolve @playwright/test to the SAME path
+# (verified with require.resolve and import.meta.resolve), yet Playwright's
+# runtime guard still sees two TestTypeImpl instances. Setting
+# JS_BINARY__PATCH_NODE_FS=0 makes the error disappear (but then Playwright
+# can no longer discover the test files), which points at the rules_js
+# node fs realpath patch interfering with Node's ESM/CJS module identity.
+playwright_bin.playwright_test(
+    name = "test",
+    args = ["test"],
+    chdir = package_name(),
+    data = [
+        ":srcs",
+        ":node_modules/@playwright/test",
+        "@playwright//:chromium",
+        "@playwright//:chromium-headless-shell",
+    ],
+    env = {
+        "PLAYWRIGHT_BROWSERS_PATH": "$(rootpath @playwright//:chromium-headless-shell)/../",
+    },
+    tags = ["no-sandbox"],
+)
